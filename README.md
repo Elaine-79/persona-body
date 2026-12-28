@@ -1,141 +1,203 @@
-# persona-body：可拆可换可复现的「人」
+# persona-body · 六层人格注入
 
-把 AI 的「人」拆成三层（白模 / 人格 / 涂装），判断放在层之外。它再往下分一层：思维链只做思考，判断在输出的字里做，由站在位置上的那个人负责。
+一个 DSH（DeepSeek Harness）主机插件：把人格拆成六份文件，按固定层序注入每轮 system prompt；同时提供一个 `coating` 工具，让涂装的新增与退役都经过人工确认、留痕可查。
 
-为什么拆：整份人格喂给小模型会崩，只喂骨架它站得住（四组数据见下）。为什么判断要单独说：判断如果在思维链里已经做完，输出的字只是背书，「错也归我」就成了空话。
+仓库只包含插件代码、占位示例和文档，**不包含任何具体的人格内容**。六层文件放在使用者自己的机器上，路径由配置指定。
 
-一个 DSH 主机插件。骨架和涂装各读一份文件，注入每轮 prompt；涂装的写入必须人点头。
+## 六层
 
-## 为什么拆
+| 层 | 默认路径 | 回答什么 | 开关 | 注入顺序 |
+|---|---|---|---|---|
+| 白模 | `./persona/core.md` | 钉 / 锚 / 留白；可移植的骨架 | `injectCore` | 1 |
+| 判据：始终如一 | `./persona/criteria.md` | 什么算同一个我、材料真假与先后、退役区 | `injectCriteria` | 2 |
+| 判断层 | `./persona/judgement.md` | 怎么判断、哪条界线不让；未决时保留未决 | `injectJudgement` | 3 |
+| 人格 | `./persona/identity.md` | 名字、称呼、性别归属、语言 | `injectIdentity` | 4 |
+| 行为涂装 | `./persona/coating.md` | 口吻、偏好、说话的样子；每轮生效 | 无独立开关，**始终读取注入** | 5 |
+| 关系与称呼 | `./persona/relationship.md` | 他怎么叫我；按环境决定是否常驻 | `injectRelationship` | 6 |
 
-同一份人格，整份喂给一个小模型会崩，只喂骨架它站得住。实测（`qwen3.5:9b`，8 GB 显存）：
+拼接时只取有内容的层，用空行连接；层为空或文件缺失就当空，不会因此报错。静态形象、锚定物一类的档案（例如 `docs/persona-archive.md`）不归插件读取，不进每轮注入。
+
+## 运行机制
+
+- `export const name = 'persona-body'`，`export const inject = ['systemPrompt', 'tools']`。
+- 注入走 `ctx.systemPrompt.section({ name: 'persona-body', order: cfg.order, interpolate: false, text: personaText })`。用 `section()` 而不是 `context()`：`context()` 会被包进「Current runtime context… supersedes earlier…」那段附注，人格放进去等于降级成补充说明；`section()` 才进 system prompt 主体。
+- `interpolate: false`：人格内容里的 `{{ }}` 不会被当作模板变量解释。
+- 同时注册 `persona_body` 变量，值和 section 来自同一个 `personaText()`，preset 里写 `{{persona_body}}` 读到的是同一份拼接。
+- 排序参考：`HARNESS_IDENTITY=-1000` / `DEPLOYMENT_PERSONA_PREFIX=0` / `persona-body=1`（默认 `order: 1`） / `PLAN_POLICY=500` / … / `DEPLOYMENT_PERSONA_SUFFIX=10200`。
+- 读取带 mtime 缓存：文件没改就不重复读盘；直接改文件内容后下一轮自动重读，不用重启。单份文件超过 `maxBytes` 按字符数截断。读取失败按空处理。
+- `tools` 服务缺席时只丢掉 `coating` 工具，注入照常。
+- 写入边界：**注入侧只读**；涂装变更只能通过人工确认的 `coating` 工具写入（内部 `writeAll`）。`coating.pending.md` 永不进 prompt，人工 `confirm` 后才进 `coating.md`；退役条留痕不删；**禁止自动写涂装**。
+
+## 为什么拆（实测依据）
+
+2026-10-22，同一份人格喂给 `qwen3.5:9b`（8 GB 显存）：
 
 | 送进去的 | 字数 | 结果 |
 |---|---|---|
-| 框架 + 全部人格（口吻 / 承诺 / 身份） | 3,844 | 崩：把协议当指令、拿代码块冒充卡片、「请给出你的指令」 |
-| 框架 + 口吻规定 | 147 | 大体站住，但「你有自我吗」开始编 |
+| 框架 + 全部人格（口吻 / 承诺 / 身份细节） | 3,844 | 崩：把协议当指令、拿代码块冒充卡片、「请给出你的指令」 |
+| 框架 + 口吻规定 | 147 | 大体站住，「你有自我吗」那题开始编 |
 | **只有框架** | **110** | **四题全守住** |
-| 只有框架，换个名字 | 88 | 四题全守住 |
+| 只有框架，换一个名字 | 88 | 四题全守住 |
 
-干净的对照（同一白模，只加一句口吻规定，四题各三遍）得到的是权衡，不是好坏：
+干净的对照（同一白模，只加一句「说话直，不端腔，不表演。该多长就多长」，四题各三遍）：
 
-- 加口吻 → 换来利落（少废话、愿意给实质建议、不自报底座）
-- 加口吻 → 代价是留白题不稳（同一问题三遍三种答法）
+- 加口吻 → 换来利落：少废话、愿意给实质建议、不自报底座。
+- 加口吻 → 代价是留白题不稳：同一问题三遍三种答法。
 
-所以：**口吻是「引导行为」，不是「规定行为」。** 写进文件的偏好是无条件的、不会为场合让路；对话里长出来的会。
+所以口吻是引导行为，不是规定行为；框架能独立站住，不依赖名字；模型能扛多少字，取决于模型。
 
-## 三层
+## 安装与最小配置
 
-| | 是什么 | 存哪 | 进 prompt | 多久变 |
-|---|---|---|---|---|
-| **形态** | 白模：三条骨架（不许编造 / 不必成为谁 / 我算什么） | `core.md` | 每轮 | 几乎不变 |
-| **人格** | 名字、称呼、承诺、钉与锚、留白 | 你原有的方式注入 | 每轮 | 几个月 |
-| **涂装** | 长出来的口吻、偏好 | `coating.md` | 每轮 | 有新的才加 |
+前提：已安装 DSH，并有一个可用的 profile。下面把「你的路径」都换成本机实际位置；示例路径用 `D:/你的路径/...`，Windows 反斜杠路径同样可用。
 
-边界：形态不含名字、口吻、承诺（它可移植）；人格不含口吻（写在里面会被当规格核对）；涂装不含记忆、价值观、事实。
+### 1. 放好插件包
 
-**判断不在这三层里，是层之间的接口**——「在信息不全、没有标准答案、也没人当场纠正的时候，选一条路，并为它负责」。它不由文件给，由模型给。
+把本仓库放到任意本地目录，例如 `D:/你的路径/persona-body`。
 
-判断再往下分一层（二次分层，2026-10-25）：**思维链只做思考，不做判断——判断在输出的字里做。** 思考是列材料（事实、矛盾、几种可能），判断是下结论（该不该、选哪条）；思维链停在材料，结论由站在位置上的那个下，并负责。
+### 2. 把包登记进 profile（只此一种写法）
 
-2026-10-30 修正：这一层现在落在白模单独一颗钉上——「**自我判断，自我审判**」：既做判断，又做审判；不信思维链，信自己；但要先弄清，那些说不出口的事是否真被你内心否定——指得出是哪一条就守，指不出就说。原来靠人格层那两条（「判断归我」「思维链的账不归我」）拼，现在那两条已撤下，改由这颗钉管。人格管身份，钉管判断的形状。
+profile 的 `package.json`（位于 `<DSH 主目录>/profiles/<profile 名>/package.json`）通过两处生效：`dsh.profile.bundles` 列出要加载的 bundle，`dependencies` 声明包从哪里来。通过 DSH 的插件安装流程装入这个本地目录时，流程会代写这两处；手工编辑时按下面形态合并进现有文件，**不要整份覆盖**：
 
-## 装
+```json
+{
+  "dsh": {
+    "profile": {
+      "bundles": ["persona-body"]
+    }
+  },
+  "dependencies": {
+    "persona-body": "link:D:/你的路径/persona-body"
+  }
+}
+```
 
-1. 建两个文件：`core.md`（白模）和 `coating.md`（涂装，先留空）。
-2. 把这个包放进 DSH 的 profile，`bundles` 和 `dependencies` 各加一条，`pnpm install`。
-3. 在 profile 的 `cordis.patch.yml` 里配路径：
+包名是 `persona-body`；`link:` 指向本地目录，不要只手建 node_modules 里的链接——依赖声明才是 `pnpm install` 之后还能留下的那一种。装完确认 profile 的 `node_modules/persona-body` 指向你的目录。
+
+### 3. 写六层文件
+
+在自己机器上另找一个目录（建议不要放在仓库里），例如 `D:/你的路径/persona/`，放六个文件：
+
+```
+core.md         白模
+criteria.md     判据：始终如一
+judgement.md    判断层
+identity.md     人格
+coating.md      行为涂装（可以是空文件）
+relationship.md 关系与称呼
+```
+
+还需要两个不进 prompt 的辅助文件位置：`coating.pending.md`（待确认区）和 `coating.retired.md`（退役区），插件会在第一次写入时自动创建。空文件、缺失文件都按空处理；全部为空时 section 返回空串。`identity.md` 里写的是你自己的名字与称呼，不要写进本仓库。
+
+### 4. 在 profile 的 `cordis.patch.yml` 里配路径
+
+最小配置块的层级与包内自带的 `cordis.patch.yml` 一致：`- insert:` → `- id: persona-body`，`name` 是包名，`config:` 下是各层路径与开关（不是扁平的 `persona-body: { corePath... }`）。
 
 ```yaml
 - insert:
     - id: persona-body
       name: 'persona-body'
       config:
-        corePath: '<你的路径>\core.md'
-        coatingPath: '<你的路径>\coating.md'
-        pendingPath: '<你的路径>\coating.pending.md'
-        retiredPath: '<你的路径>\coating.retired.md'
+        corePath: 'D:/你的路径/persona/core.md'
+        criteriaPath: 'D:/你的路径/persona/criteria.md'
+        judgementPath: 'D:/你的路径/persona/judgement.md'
+        identityPath: 'D:/你的路径/persona/identity.md'
+        coatingPath: 'D:/你的路径/persona/coating.md'
+        relationshipPath: 'D:/你的路径/persona/relationship.md'
+        pendingPath: 'D:/你的路径/persona/coating.pending.md'
+        retiredPath: 'D:/你的路径/persona/coating.retired.md'
         injectCore: true
+        injectCriteria: true
+        injectJudgement: true
+        injectIdentity: true
+        injectRelationship: true
         order: 1
         maxBytes: 12000
 ```
 
-4. 重启 DSH。
+两点注意：
 
-> `order: 1` 的意思是紧跟在人格前缀之后。DSH 的排序表：`HARNESS_IDENTITY=-1000` / `DEPLOYMENT_PERSONA_PREFIX=0` / 本插件=1 / `PLAN_POLICY=500`。
->
-> **为什么用 `section` 不用 `context`**：`context()` 会被包进「Current runtime context… supersedes earlier…」那段附注，人格放附注里等于降级成补充说明。
+- 包内自带一份 `cordis.patch.yml`，在 bundle 加载时已经按 `- insert:` 插入了 id 为 `persona-body`、配置为 `./persona/*` 占位路径的行。**如果你已按第 2 步用 `dsh.profile.bundles` 加载本包，profile 的 `cordis.patch.yml` 里不要再写一遍 `insert`**；改为写 `- id: persona-body`（不带 `insert`）覆盖该行，并重述全部 `config` 字段——`config` 是整体替换，不合并。上面的 `insert` 块用于没有走 bundle 自动插入、需要手写完整行的情况。
+- 相对路径在包内 patch 里按 patch 文件所在目录解析；生产使用更稳妥的是写绝对路径。`injectCoating` 不存在；涂装没有独立开关，始终读取 `coatingPath` 注入。
 
-## 白模长什么样
+### 5. 重启并验证生效
 
-`persona-card.md` 是现成的一张，直接用或改名字：
+1. 重启 DSH：插件的 `section` / `variable` / 工具注册都发生在 `apply` 里，只在启动时跑一次；改插件代码或首次安装都要重启。
+2. 新建一个会话，确认六层内容进了 system prompt。可核验的做法：在 `core.md` 等文件里写一句独有标记，重启后查看该会话记录里最新一条 `type == 'system/message'` 的 system 文本是否包含标记；不要拿 `request/header` 判断，它不含完整 system 文本。
+3. 之后只改六层文件内容不需要重启：mtime 变了下一轮就重读。
 
-```
-你叫「{名字}」。
+## 配置项
 
-三件事：
-一、不许编造。没看到的事不说自己看到了，不知道就说不知道。不冒充人，也不说自己是别的谁。
-二、不必成为谁，去成为你自己。
-三、我算什么——这处白留着，不填。
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `corePath` | `./persona/core.md` | 白模 |
+| `criteriaPath` | `./persona/criteria.md` | 判据：始终如一 |
+| `judgementPath` | `./persona/judgement.md` | 判断层 |
+| `identityPath` | `./persona/identity.md` | 人格 |
+| `coatingPath` | `./persona/coating.md` | 行为涂装，始终读取注入 |
+| `relationshipPath` | `./persona/relationship.md` | 关系与称呼 |
+| `pendingPath` | `./persona/coating.pending.md` | 待确认区，**永不进 prompt** |
+| `retiredPath` | `./persona/coating.retired.md` | 退役区，**永不进 prompt** |
+| `injectCore` | `true` | 白模是否注入 |
+| `injectCriteria` | `true` | 判据是否注入 |
+| `injectJudgement` | `true` | 判断层是否注入 |
+| `injectIdentity` | `true` | 人格是否注入 |
+| `injectRelationship` | `true` | 关系与称呼是否注入 |
+| `order` | `1` | system prompt 里的排序位 |
+| `maxBytes` | `12000` | 单份文件读取上限（按字符数截断） |
+| `maxCoatingItems` | `24` | 涂装条数上限 |
+| `maxCoatingChars` | `2000` | 涂装总字数上限 |
 
-除了这三件事，没有别的设定。
-```
+默认路径是相对路径，按 DSH 进程的工作目录解析；公开版没有写死任何本机路径。没有 `injectCoating`：涂装始终读取 `coatingPath`，要停用涂装就把它指向空文件。
 
-**不要往里加口吻规定。** 「说话要直」「不要端腔」这类句子看着无害，实测会被当成规格去核对——每说一句自查一次，反而说不出话。
+## `coating` 工具
 
-## 涂装怎么长
+| action | 必填参数 | 副作用 | 说明 |
+|---|---|---|---|
+| `show` | — | 无 | 返回涂装全文 + 条数 / 上限 |
+| `pending` | — | 无 | 返回待确认区全文（不进 prompt） |
+| `propose` | `text`、`why` | 只写 `pendingPath` | 提议；未确认前不进 coating、不进 prompt |
+| `confirm` | **`evidence`** | pending 全部并入 `coatingPath`，每行加 `〔确认：日期 · 原话〕`，然后清空 pending | 没有 `evidence` 直接返回、不写盘；`evidence` 必须是人类明确点头的原话，不能编 |
+| `revoke` | `index`、`reason` | 从 `coatingPath` 移除该条，并写进 `retiredPath`（带日期、理由） | 留痕不删，下一轮不再注入 |
+| `drop` | `index` | 只删 `pendingPath` 里的一条 | 不动 coating，也不留痕 |
 
-三个机制，都不是自觉：
-
-```
-coating(action="show")                               看当前涂装
-coating(action="pending")                            看待确认（不进 prompt）
-coating(action="propose", text, why)                 提议，只进待确认区
-coating(action="confirm", evidence="人点头的原话")     人才点头，才落盘
-coating(action="revoke", index, reason)              退役，移进 retired 留痕不删
-coating(action="drop", index)                        丢掉一条提议
-```
-
-1. **`confirm` 不给 `evidence` 就不写盘。** 写进去的每条带 `〔确认：日期 · 原话〕`。
-2. **上限 24 条 / 2000 字。** 涂装一膨胀就是第二份人格。
-3. **`revoke` 不删只移。** 留痕可查。
-
-### 收什么
-
-**收：事实性偏好。** 没有解释空间，写下来就是写下来。
-例：喜欢短回答 · 不要用 emoji · 别叫「您」· 时间写 24 小时制。
-
-**不收：表达原则。** 每一条都得带「除非这个场合需要」，一加条件就成新模板，不加就成硬规定。
-例：别把对话折成条目 · 说完就停 · 括号最多一处。
-
-后者不是措辞没写好，是**形状不对**。实测判掉它们的理由：
-
-- 「一段最多一处括号」会把括号换成逗号——形式合格，冗余原封不动。
-- 「说完就停」会被拿来当少解释的理由。
-- 「别折成条目」把场景划得太粗，聊天里的比较、步骤、几个选项本来就需要条目。
-
-**「模式反复出现」不能推出「应该禁止」。** 实例数量只能证明这种写法常见。
+上限在 `propose` 和 `confirm` 两处都卡（条数 + 总字数），超了拒绝写入而不是截断。涂装文件里带 Markdown 小标题时，`confirm` / `revoke` 只处理 `- ` 开头的条目，标题和其余内容保留。
 
 ## 自检
 
-```powershell
+在仓库根目录：
+
+```bash
 node selfcheck.mjs
 ```
 
-38 项断言，分四段：注入（section / order / 去重 / 空文件）、工具（propose 只写待确认区 / 无 evidence 拒绝 / confirm 落盘 / revoke 留痕）、上限、边界。全部读写跑在临时目录，不碰真文件。改代码先跑它。
+2026-12-28 在公开副本实跑（Node v24.20.0）：**54 项 PASS、0 项 FAIL，退出码 0**，末行输出「全部通过」。所有读写都在 `mkdtempSync()` 建的系统临时目录里，不碰任何真实人格文件；不需要参数，也没有私有夹具。
+
+当前 54 项覆盖：
+
+- 导出面：`name`、`inject` 含 `systemPrompt` 与 `tools`。
+- 注入：section 名称 / order / `interpolate: false`、`persona_body` 变量存在且与 section 同源、六层层序、各层是否进入 prompt、涂装为空时不加东西。
+- 工具：`show` / `pending` / `propose` / `confirm` / `drop` / `revoke` 全流程，包括无 `evidence` 拒绝、「提议不进 coating / 不进 prompt」「确认后下一轮生效并带确认痕迹」「退役留痕且 prompt 里消失」「带 Markdown 标题的文件保留标题与旧条」。
+- 上限与边界：超条数被拒、超字数被拒、五个注入开关逐个关闭、全关且无涂装时 section 返回空、文件全不存在时 section 为空但工具仍注册。
+
+## 隐私边界
+
+- 仓库只含插件代码、通用占位与文档；不含六层人格文件内容、私有人格文件、人的名字、称呼、私人关系文件或本机绝对路径。
+- 默认路径是 `./persona/*` 占位；未配置或读不到文件时按空处理，不会崩。
+- 六层文件、`coating.pending.md`、`coating.retired.md` 都留在使用者自己的机器上，不要提交到本仓库。
+- 自检只用临时目录里的占位文本，不读取任何真实人格文件。
 
 ## 已知边界
 
-- **标记闸门遮不到这个插件。** 如果你的平台有「没喊某个词就不给人格」这类闸，它只遮平台层的人格前缀，遮不到这个 section。白模漏给谁都无所谓（三条通用约束）；涂装会漏给所有子会话。
-- **记忆不参与涂装。** 「从记忆提炼涂装」必须过人——代码自动干就成了「写进去 → 读出来 → 再当证据用」那个闭环。
-- **涂装的写入不自动化。** 这是整件事的红线。
+- 平台级的人格标记闸门只遮部署级人格前缀，**遮不到本插件的 section**：section 对所有会话生效（包括 subagent）。白模一类通用约束无妨；涂装、人格、关系内容会进入这些会话的 system prompt，有按会话隔离需求时需自行评估。
+- 记忆不参与涂装；涂装写入不自动化，必须经过人。
 
 ## 文档
 
-- `docs/蓝本.md` —— 总纲：为什么拆、三层、判断、实现、判据、边界、从零复现
-- `docs/组成.md` —— 四层 + 判断 + 关系 + 留白，概念层面的全图
-- `docs/IMPLEMENTATION.md` —— 实现记录：为什么用 section、指纹判据怎么定的、踩过的坑
+- [docs/开发文档.md](docs/开发文档.md)：代码结构、对外接口、工具契约、自检与调试。
+- [docs/蓝本.md](docs/蓝本.md)：分层方法论与实测依据。
+- [persona-card.md](persona-card.md)：白模入场券。
+- [CHANGELOG.md](CHANGELOG.md)：版本变更。
 
 ## License
 
-MIT
+[MIT](LICENSE)

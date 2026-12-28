@@ -1,9 +1,9 @@
 {
   "name": "persona-body",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "type": "module",
-  "description": "把 AI 的人拆成三层：可移植的骨架（白模）、这一具身体（人格）、长出来的口吻（涂装）。",
+  "description": "把人格拆成六层文件（白模、判据、判断层、人格、行为涂装、关系与称呼），按层序注入每轮 system prompt；涂装变更须经人工确认。",
   "exports": {
     ".": "./index.js"
   },

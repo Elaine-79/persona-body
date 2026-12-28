@@ -1,10 +1,11 @@
 /**
- * persona-body · 白模 + 涂装
+ * persona-body · 分层人格注入
  *
- * 为什么拆：
- *   白模 = 钉 / 锚 / 留白，可移植，换给谁都是白模。
- *   涂装 = 口吻、偏好、说话的样子，是长出来的，换模型要重涂。
- *   2026-10-22 实测：3,844 字整份人格喂 qwen3.5:9b 会崩，只喂白模它站得住。
+ * 常驻顺序（2026-12-25 重排）：
+ *   白模 → 判据：始终如一 → 判断层 → 人格 → 行为涂装 → 关系与称呼
+ *   各层一个文件、各自可关；静态形象与锚定物不进这里（见 docs/persona-archive.md）。
+ *   白模 = 钉 / 锚 / 留白；判据 = 什么算同一个我；判断层 = 怎么判；
+ *   人格 = 我是谁；行为涂装 = 每轮怎么说；关系与称呼 = 他怎么叫我、按环境常驻。
  *
  * 红线：
  *   涂装的写入不自动化。谁的话进涂装，必须有人点头、留痕。
@@ -25,18 +26,30 @@ export const name = 'persona-body'
 export const inject = ['systemPrompt', 'tools']
 
 const DEFAULTS = {
-  corePath: 'D:\\dsh-home\\persona\\core.md',
-  coatingPath: 'D:\\dsh-home\\persona\\coating.md',
-  pendingPath: 'D:\\dsh-home\\persona\\coating.pending.md',
-  retiredPath: 'D:\\dsh-home\\persona\\coating.retired.md',
+  corePath: './persona/core.md',
+  // 判据：始终如一。什么算同一个我。
+  criteriaPath: './persona/criteria.md',
+  // 判断层（2026-10-31 从白模里单独开一层）：怎么判断、哪句不让。
+  // 跟白模分开的理由：core.md 只放「我是谁」的原话，判断层是操作句，不该混进去。
+  judgementPath: './persona/judgement.md',
+  // 人格：名字、称呼、性别归属与语言。与白模分开，白模可移植，人格是这一个。
+  identityPath: './persona/identity.md',
+  coatingPath: './persona/coating.md',
+  // 关系与称呼：按环境决定是否常驻；只说他怎么叫我，不规定每轮怎么回应。
+  relationshipPath: './persona/relationship.md',
+  pendingPath: './persona/coating.pending.md',
+  retiredPath: './persona/coating.retired.md',
   order: 1,
   maxBytes: 12000,
   maxCoatingItems: 24,
   maxCoatingChars: 2000,
-  // 白模要不要进 prompt。
-  // 三层叠加：白模（骨架）+ 人格正文（身体）+ 涂装（长出来的）→ 默认注入。
-  // 只有在换一个没身体的小模型时才该关；那时它需要骨架撑着。
+  // 各层独立开关，默认都进；换小模型或别的环境可以逐层关。
   injectCore: true,
+  injectCriteria: true,
+  // 判断层单独开关：换小模型时可以先关判断层、留白模。
+  injectJudgement: true,
+  injectIdentity: true,
+  injectRelationship: true,
 }
 
 const COAT_HEAD = '# 涂装\n\n'
@@ -93,22 +106,38 @@ function stripHead(text, head) {
 export function apply(ctx, config = {}) {
   const cfg = { ...DEFAULTS, ...(config || {}) }
   const readCore = makeReader(cfg.corePath, cfg.maxBytes)
+  const readCriteria = makeReader(cfg.criteriaPath, cfg.maxBytes)
+  const readJudgement = makeReader(cfg.judgementPath, cfg.maxBytes)
+  const readIdentity = makeReader(cfg.identityPath, cfg.maxBytes)
   const readCoating = makeReader(cfg.coatingPath, cfg.maxBytes)
+  const readRelationship = makeReader(cfg.relationshipPath, cfg.maxBytes)
+
+  function personaText() {
+    const core = cfg.injectCore ? readCore().trim() : ''
+    const criteria = cfg.injectCriteria ? readCriteria().trim() : ''
+    const judgement = cfg.injectJudgement ? readJudgement().trim() : ''
+    const identity = cfg.injectIdentity ? readIdentity().trim() : ''
+    const coating = readCoating().trim()
+    const relationship = cfg.injectRelationship ? readRelationship().trim() : ''
+    if (!core && !criteria && !judgement && !identity && !coating && !relationship) return ''
+    const parts = []
+    if (core) parts.push(core)
+    if (criteria) parts.push(criteria)
+    if (judgement) parts.push(judgement)
+    if (identity) parts.push(identity)
+    if (coating) parts.push(coating)
+    if (relationship) parts.push(relationship)
+    return parts.join('\n\n')
+  }
 
   ctx.systemPrompt.section({
     name: 'persona-body',
     order: cfg.order,
     interpolate: false, // 人格里的 {{ }} 不能当模板变量解释
-    text() {
-      const core = cfg.injectCore ? readCore().trim() : ''
-      const coating = readCoating().trim()
-      if (!core && !coating) return ''
-      const parts = []
-      if (core) parts.push(core)
-      if (coating) parts.push(coating)
-      return parts.join('\n\n')
-    },
+    text: personaText,
   })
+  // preset 可以把 `{{persona_body}}` 放进 complete 的 prefix，读到的仍是这里各层的拼接。
+  ctx.systemPrompt.variable('persona_body', personaText)
 
   const tools = ctx.get('tools')
   if (tools === undefined) return
