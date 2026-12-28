@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - 2026-12-29
+
+- 新增 `dsh-memory/` 子目录：本地长期记忆插件（包名 `persona-body-memory`，插件 id `dsh-memory`）随本仓库维护，不单独建仓；根包版本保持 `0.2.0`，未打新 tag。
+- 子插件公开版：宿主侧 `index.js`、Python worker 与核心模块、写闸/提炼/幂等/跨进程租约测试、真实 worker 集成测试、`README.md`、`DESIGN.md`、`cordis.patch.yml`、`.gitignore`。
+- 脱敏：移除源码默认值、cordis 默认配置、凭据候选与文档里的本机路径、个人名字与旧本地包名；默认数据目录改为 `~/.dsh/memory`，HF 缓存、Python 解释器可由环境变量或配置覆盖。
+- 重塑集成测试：不再复制或断言任何现有记忆库；改为在临时目录新建空库、只经插件工具写入合成记忆，再验证检索、软删除、提炼与错误脱敏。
+- 未随子插件发布：旧库迁移/导入脚本、真实校准样本、依赖真实库的校准/自检脚本、历史报告与备份文件。
+- `README.md` 增加子插件入口与隐私边界说明；实跑结果记录在 `dsh-memory/README.md`。
+
 ## 0.2.0 - 2026-12-28
 
 ### Breaking
@@ -17,5 +26,5 @@
 - `README.md` 按六层当前实现重写：六层表、运行机制、实测依据、配置项、安装与最小配置、生效验证、隐私边界。
 - `package.json` 版本升到 `0.2.0`，`description` 更新为六层口径；`name` 保持 `persona-body`、`private: false`、`license: MIT`。
 - 更新 `cordis.patch.yml` 为六层默认配置（通用占位路径）。
-- 更新 `docs/开发文档.md`、`docs/蓝本.md`、`persona-card.md`，清除旧「三层」「只读不写」「@local/persona-body」与本机路径写法。
+- 更新 `docs/开发文档.md`、`docs/蓝本.md`、`persona-card.md`，清除旧「三层」「只读不写」、旧本地包名与本机路径写法。
 - 新增本 `CHANGELOG.md`。

@@ -1,0 +1,33 @@
+{
+  "name": "persona-body-memory",
+  "version": "0.2.0",
+  "private": false,
+  "type": "module",
+  "description": "Local long-term memory for DSH: vector recall injection, background distillation, and search/save/forget tools. Ships as a subdirectory of persona-body.",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.4 || ^0.4.0-rc.1"
+  },
+  "scripts": {
+    "test": "node --test tests/runtime.test.mjs",
+    "test:python": "python -m unittest discover -s tests -p \"test_*.py\" -v",
+    "test:integration": "node tests/python-integration.mjs"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "worker.py",
+    "dsh_memory/*.py",
+    "tools/distill_pending.py",
+    "README.md",
+    "DESIGN.md"
+  ]
+}

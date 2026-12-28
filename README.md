@@ -2,6 +2,8 @@
 
 一个 DSH（DeepSeek Harness）主机插件：把人格拆成六份文件，按固定层序注入每轮 system prompt；同时提供一个 `coating` 工具，让涂装的新增与退役都经过人工确认、留痕可查。
 
+仓库另含一个可选的子目录插件 [`dsh-memory/`](dsh-memory/README.md)：本地长期记忆（向量召回注入、后台提炼、`memory_search` / `memory_save` / `memory_forget`）。它不单独建仓，与主插件一起维护；不启用时不影响六层人格注入。
+
 仓库只包含插件代码、占位示例和文档，**不包含任何具体的人格内容**。六层文件放在使用者自己的机器上，路径由配置指定。
 
 ## 六层
@@ -162,6 +164,16 @@ relationship.md 关系与称呼
 
 上限在 `propose` 和 `confirm` 两处都卡（条数 + 总字数），超了拒绝写入而不是截断。涂装文件里带 Markdown 小标题时，`confirm` / `revoke` 只处理 `- ` 开头的条目，标题和其余内容保留。
 
+## 子目录：`dsh-memory`（可选）
+
+`dsh-memory/` 是本地长期记忆插件，包名 `persona-body-memory`、插件 id `dsh-memory`，有自己的 `package.json` 与 `cordis.patch.yml`。它做三件事：
+
+- 召回：每轮第 1 步对真人原文做向量检索，阈值与字符预算内以 `<memory-recall>` 包装注入；向量不可用时不注入、不阻塞对话。
+- 写入：`memory_save` 人工保存与后台自动提炼共用写闸（长度、寒暄、精确重复、向量近重复 ≥ 0.92）；`memory_forget` 为软删除，保留审计行。
+- 提炼：捕获完成的对话轮次到本地队列，空闲或满批时调用你配置的 OpenAI 兼容接口提炼候选；凭据只从环境变量或 `~/.dsh/.credentials.yaml` 读取，不进配置。
+
+数据（SQLite、待处理队列、审计）默认在 `~/.dsh/memory`，嵌入模型离线加载。它需要 Python 3.10+、`numpy`/`torch`/`sentence-transformers` 与提前缓存的 `microsoft/harrier-oss-v1-0.6b`；不需要记忆功能时完全不用安装它。安装、配置、默认值、隐私边界与三组自检命令见 [dsh-memory/README.md](dsh-memory/README.md)，设计细节见 [dsh-memory/DESIGN.md](dsh-memory/DESIGN.md)。
+
 ## 自检
 
 在仓库根目录：
@@ -185,6 +197,7 @@ node selfcheck.mjs
 - 默认路径是 `./persona/*` 占位；未配置或读不到文件时按空处理，不会崩。
 - 六层文件、`coating.pending.md`、`coating.retired.md` 都留在使用者自己的机器上，不要提交到本仓库。
 - 自检只用临时目录里的占位文本，不读取任何真实人格文件。
+- `dsh-memory/` 只带代码、文档与合成夹具；真实记忆库、待提炼对话、审计日志、迁移报告与校准样本不进仓库。其运行期数据默认落在 `~/.dsh/memory`，属本地敏感数据，需自行保护。
 
 ## 已知边界
 
@@ -195,6 +208,8 @@ node selfcheck.mjs
 
 - [docs/开发文档.md](docs/开发文档.md)：代码结构、对外接口、工具契约、自检与调试。
 - [docs/蓝本.md](docs/蓝本.md)：分层方法论与实测依据。
+- [dsh-memory/README.md](dsh-memory/README.md)：可选长期记忆子插件的安装、配置、自检与边界。
+- [dsh-memory/DESIGN.md](dsh-memory/DESIGN.md)：记忆子插件的协议、数据模型与调度设计。
 - [persona-card.md](persona-card.md)：白模入场券。
 - [CHANGELOG.md](CHANGELOG.md)：版本变更。
 

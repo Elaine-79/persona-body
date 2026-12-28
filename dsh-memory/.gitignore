@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.orig
+*.orig-*
+tests/*-report.json
+tests/*-summary.json
+tests/*stderr.log
+tests/.pytest_cache/
+.pytest_cache/

@@ -1,0 +1,36 @@
+- insert:
+    - id: dsh-memory
+      name: 'persona-body-memory'
+      config:
+        # 路径项全部省略，走代码默认值（见 README「配置」）：
+        # dbPath / pythonPath / workerScript / hfHome / pendingDir / auditPath
+        # 需要覆盖时只写你要改的那几项，不要放凭据。
+        model: 'microsoft/harrier-oss-v1-0.6b'
+        device: 'cuda'          # 没有 CUDA 显卡时改成 'cpu'
+
+        # ---- 召回注入 ----
+        inject: true
+        topK: 5
+        minScore: 0.55
+        budgetChars: 2000
+        maxQueryChars: 2000
+        recallTimeoutMs: 1500
+
+        # ---- 捕获与自动写入 ----
+        capture: true
+        autoWrite: true
+        idleSeconds: 180
+        batchTurns: 6
+        maxUserChars: 8000
+        maxAssistantChars: 12000
+
+        # ---- 后台提炼（凭据只从环境变量或 ~/.dsh/.credentials.yaml 读，不进 config）----
+        llmModel: 'deepseek-chat'
+        llmBaseUrl: 'https://api.deepseek.com/chat/completions'
+        llmTimeoutSec: 60
+        distillTimeoutMs: 90000
+        maxDistillItems: 12
+
+        # ---- worker 生命周期 ----
+        maxRestarts: 5
+        restartDelaysMs: [1000, 2000, 5000, 10000, 30000]
