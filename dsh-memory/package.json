@@ -1,6 +1,6 @@
 {
   "name": "persona-body-memory",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "description": "Local long-term memory for DSH: vector recall injection, background distillation, and search/save/forget tools. Ships as a subdirectory of persona-body.",

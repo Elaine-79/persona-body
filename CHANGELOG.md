@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased - 2026-12-29
+## 0.3.0 - 2026-12-29
 
-- 新增 `dsh-memory/` 子目录：本地长期记忆插件（包名 `persona-body-memory`，插件 id `dsh-memory`）随本仓库维护，不单独建仓；根包版本保持 `0.2.0`，未打新 tag。
+- 新增 `dsh-memory/` 子目录：本地长期记忆插件（包名 `persona-body-memory`，插件 id `dsh-memory`）随本仓库维护，不单独建仓；根包与子插件版本升到 `0.3.0`，发布 `v0.3.0`。
 - 子插件公开版：宿主侧 `index.js`、Python worker 与核心模块、写闸/提炼/幂等/跨进程租约测试、真实 worker 集成测试、`README.md`、`DESIGN.md`、`cordis.patch.yml`、`.gitignore`。
 - 脱敏：移除源码默认值、cordis 默认配置、凭据候选与文档里的本机路径、个人名字与旧本地包名；默认数据目录改为 `~/.dsh/memory`，HF 缓存、Python 解释器可由环境变量或配置覆盖。
 - 重塑集成测试：不再复制或断言任何现有记忆库；改为在临时目录新建空库、只经插件工具写入合成记忆，再验证检索、软删除、提炼与错误脱敏。

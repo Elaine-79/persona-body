@@ -2,7 +2,7 @@
 
 `persona-body` 仓库的子目录，不单独建仓。给 DSH 提供本地长期记忆：向量召回注入、后台对话提炼、`memory_search` / `memory_save` / `memory_forget` 三个工具。数据全部留在本机 SQLite 与本地模型中，除自动提炼调用你配置的 OpenAI 兼容接口外不向外发送。
 
-- 包名：`persona-body-memory`（插件 id 仍是 `dsh-memory`），版本 `0.2.0`，随 `persona-body` 根包一同维护。
+- 包名：`persona-body-memory`（插件 id 仍是 `dsh-memory`），版本 `0.3.0`，随 `persona-body` 根包一同维护。
 - 端口：只读注入为宿主进程内直接读 SQLite；写入走常驻 Python worker（按需启动、空闲退出、崩溃有限次重启）。
 
 ## 组成
